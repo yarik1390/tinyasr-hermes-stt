@@ -6,7 +6,7 @@ license = "GPL-3.0-or-later"
 description = "TinyASR as a command STT provider for Hermes Agent: one small binary, auto language detection, any audio format via ffmpeg"
 
 [dependencies]
-tinyasr = { git = "https://github.com/dkaraush/tinyasr" }
+tinyasr = { path = "vendor/tinyasr" }
 
 [profile.release]
 opt-level = 3
