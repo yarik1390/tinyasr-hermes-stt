@@ -23,10 +23,6 @@ jobs:
           - runner: windows-2025
             target: x86_64-pc-windows-msvc
             extension: .exe
-          - runner: macos-15
-            target: aarch64-apple-darwin
-          - runner: macos-15-intel
-            target: x86_64-apple-darwin
     runs-on: ${{ matrix.runner }}
     env:
       RUST_TARGET: ${{ matrix.target }}
@@ -70,11 +66,13 @@ jobs:
         with:
           path: assets
           merge-multiple: true
-      - name: Collect license texts
+      - name: Collect license texts and checksums
         run: |
           python scripts/fetch_engine_source.py
           cp LICENSE assets/LICENSE-GPL-3.0.txt
           cp vendor/tinyasr/LICENSE assets/LICENSE-TinyASR.txt
+          cd assets
+          sha256sum tinyasr-stt-* > SHA256SUMS
       - name: Publish native engine assets
         env:
           GH_TOKEN: ${{ github.token }}

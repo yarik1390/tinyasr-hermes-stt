@@ -1,5 +1,5 @@
 name: tinyasr-stt
-version: "0.1.0"
-description: Local speech-to-text for Ukrainian, English, and Russian using TinyASR.
+version: "0.2.0"
+description: Local speech-to-text for Ukrainian, English, and eight other languages using TinyASR.
 requires_hermes: ">=1.1.2"
 license: GPL-3.0-or-later

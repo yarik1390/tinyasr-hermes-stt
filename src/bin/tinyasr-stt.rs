@@ -1,19 +1,21 @@
 // STT command-provider bridge for Hermes Agent: audio file in (any container ffmpeg
-// reads), plain-text transcript out. Language: explicit ru/en/uk/... or "auto" via
+// reads), plain-text transcript out. Language: an explicit supported code or "auto" via
 // tinylid (78-language spoken LID bundled with tinyasr).
 //
 // Usage:
-//   tinyasr-stt --input <file> --output <file> [--lang auto|ru|en|uk]
+//   tinyasr-stt --input <file> --output <file> [--lang auto|uk|en|...]
 //
 // Model paths come from env vars (no hardcoded machine paths):
-//   TINYASR_MODEL  - the .tzf recognizer (e.g. en-ru-uk.tzf)
+//   TINYASR_MODEL  - the .tzf recognizer when no --model-for CODE=PATH is given
 //   TINYASR_VAD    - silero_vad.onnx (uncompressed)
 //   TINYASR_LID    - tinylid.bin (uncompressed), needed only for --lang auto
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
 const MAX_AUDIO_SECONDS: usize = 600;
 const SAMPLE_RATE: usize = 16_000;
+const USAGE: &str = "usage: tinyasr-stt --input <file> --output <file> [--lang auto|code] [--model-for CODE=PATH]...";
 
 fn env_path(name: &str) -> Result<String, String> {
     std::env::var(name).map_err(|_| format!("env var {name} is not set (see README: model download)"))
@@ -61,6 +63,7 @@ fn main() {
     let mut output = String::new();
     let mut lang = "auto".to_string();
     let mut bounded_audio = false;
+    let mut model_paths = BTreeMap::new();
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -71,30 +74,56 @@ fn main() {
             "--input" => input = args.next().unwrap_or_default(),
             "--output" => output = args.next().unwrap_or_default(),
             "--lang" => lang = args.next().unwrap_or_else(|| "auto".into()).to_lowercase(),
+            "--model-for" => {
+                let entry = args.next().unwrap_or_default();
+                let Some((code, path)) = entry.split_once('=').filter(|(code, path)| !code.is_empty() && !path.is_empty()) else {
+                    eprintln!("--model-for expects CODE=PATH");
+                    std::process::exit(2);
+                };
+                model_paths.insert(code.to_lowercase(), path.to_owned());
+            }
             "--bounded-audio" => bounded_audio = true,
             other => {
                 eprintln!("unknown arg: {other}");
-                eprintln!("usage: tinyasr-stt --input <file> --output <file> [--lang auto|ru|en|uk]");
+                eprintln!("{USAGE}");
                 std::process::exit(2);
             }
         }
     }
     if input.is_empty() || output.is_empty() {
-        eprintln!("usage: tinyasr-stt --input <file> --output <file> [--lang auto|ru|en|uk]");
+        eprintln!("{USAGE}");
         std::process::exit(2);
     }
 
     // Inference uses large stack buffers. Windows executables can reserve a much smaller main stack.
     std::thread::Builder::new()
         .stack_size(8 * 1024 * 1024)
-        .spawn(move || transcribe(&input, &output, &lang, bounded_audio))
+        .spawn(move || transcribe(&input, &output, &lang, bounded_audio, &model_paths))
         .expect("start transcription worker")
         .join()
         .expect("transcription worker");
 }
 
-fn transcribe(input: &str, output: &str, lang: &str, bounded_audio: bool) {
-    let model = env_path("TINYASR_MODEL").unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(2) });
+fn reject_russian(lang: &str) {
+    let base = lang.split(['-', '_']).next().unwrap_or(lang);
+    if matches!(base, "ru" | "rus") {
+        unsupported_language(lang);
+    }
+}
+
+fn unsupported_language(lang: &str) -> ! {
+    eprintln!("unsupported language: {lang}");
+    std::process::exit(3);
+}
+
+fn transcribe(
+    input: &str,
+    output: &str,
+    lang: &str,
+    bounded_audio: bool,
+    model_paths: &BTreeMap<String, String>,
+) {
+    reject_russian(lang);
     let vad = env_path("TINYASR_VAD").unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(2) });
 
     let pcm = match decode_16k_f32(input, bounded_audio) {
@@ -105,33 +134,37 @@ fn transcribe(input: &str, output: &str, lang: &str, bounded_audio: bool) {
         }
     };
 
-    let mut m = tinyasr::Models::load_file(&model, &vad).expect("load tinyasr models");
-    m.set_threads(std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).min(8));
-    let codes: Vec<String> = m.langs().iter().map(|s| s.to_lowercase()).collect();
-
-    // Language: explicit code if the model has it, else tinylid over the model's languages.
-    let use_lang = if codes.iter().any(|code| code == lang) {
-        eprintln!("lang: {lang} (explicit)");
-        lang.to_owned()
-    } else if lang == "auto" {
+    let use_lang = if lang == "auto" {
         let lid_path = env_path("TINYASR_LID").unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(2) });
-        match detect_lang(Path::new(&lid_path), Path::new(&vad), &pcm, &codes) {
+        match detect_lang(Path::new(&lid_path), Path::new(&vad), &pcm) {
             Ok((l, p)) => {
                 eprintln!("lang: {l} (tinylid, p={p:.2})");
-                l
+                l.to_lowercase()
             }
             Err(e) => {
-                eprintln!("lang detect failed ({e}), falling back to the model's first language");
-                codes.first().cloned().unwrap_or_else(|| "en".into())
+                eprintln!("language detection failed: {e}");
+                std::process::exit(1);
             }
         }
     } else {
-        eprintln!("unsupported language {lang}; available: {}", codes.join(", "));
-        std::process::exit(2);
+        eprintln!("lang: {lang} (explicit)");
+        lang.to_owned()
+    };
+    reject_russian(&use_lang);
+
+    let model = if model_paths.is_empty() {
+        env_path("TINYASR_MODEL").unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(2) })
+    } else {
+        model_paths.get(&use_lang).unwrap_or_else(|| unsupported_language(&use_lang)).clone()
+    };
+    let mut m = tinyasr::Models::load_file(&model, &vad).expect("load tinyasr models");
+    m.set_threads(std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).min(8));
+    let Some(model_lang) = m.langs().into_iter().find(|code| code.eq_ignore_ascii_case(&use_lang)) else {
+        unsupported_language(&use_lang);
     };
 
     let t = std::time::Instant::now();
-    let mut tr = tinyasr::Transcription::new(&m, &use_lang, 0).expect("transcription");
+    let mut tr = tinyasr::Transcription::new(&m, model_lang, 0).expect("transcription");
     let chunk = m.chunk_ms() as usize * 16;
     for piece in pcm.chunks(chunk) {
         tr.push(piece);
@@ -156,10 +189,10 @@ fn transcribe(input: &str, output: &str, lang: &str, bounded_audio: bool) {
     }
 }
 
-fn detect_lang(lid_path: &Path, vad_path: &Path, pcm: &[f32], candidates: &[String]) -> Result<(String, f32), String> {
+fn detect_lang(lid_path: &Path, vad_path: &Path, pcm: &[f32]) -> Result<(String, f32), String> {
     let mut m = tinyasr::lid::Model::from_file(lid_path).map_err(|e| e.to_string())?;
     let vad = std::fs::read(vad_path).map_err(|e| e.to_string())?;
     m.set_vad(&vad).map_err(|e| e.to_string())?;
-    let refs: Vec<&str> = candidates.iter().map(|s| s.as_str()).collect();
-    m.detect(pcm, &refs).ok_or_else(|| "no speech detected".to_string())
+    // Restricting candidates would fold excluded languages such as Russian into nearby ones.
+    m.detect(pcm, &[]).ok_or_else(|| "no speech detected".to_string())
 }

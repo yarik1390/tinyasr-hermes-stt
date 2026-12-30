@@ -8,15 +8,29 @@ from pathlib import Path
 from hermes_sdk import CliArgument, CliResult, Plugin
 from hermes_sdk.providers import TranscriptionProvider
 
-from .models import MODEL_FILES, MODEL_ID, download_models, engine_path, install_engine, model_directory
+from .models import (
+    ENGINE_VERSION,
+    LANGUAGE_PACKS,
+    MODEL_FILES,
+    MODEL_ID,
+    download_models,
+    engine_path,
+    install_engine,
+    model_directory,
+)
 
 
 plugin = Plugin()
-ENGINE_VERSION = "tinyasr-stt 0.1.0"
+LANGUAGE_CHOICES = ("auto", *LANGUAGE_PACKS)
+LANGUAGE_CODES = ", ".join(LANGUAGE_PACKS)
 
 
 def engine_env():
     return {key: os.environ[key] for key in ("PATH", "SystemRoot", "LANG") if key in os.environ}
+
+
+def language_code(language):
+    return (language or "auto").lower().replace("_", "-").split("-", 1)[0]
 
 
 class TinyASRProvider(TranscriptionProvider):
@@ -38,10 +52,10 @@ class TinyASRProvider(TranscriptionProvider):
             return False
 
     def get_setup_schema(self):
-        return {"name": self.display_name, "badge": "local", "tag": "en / uk / ru", "env_vars": []}
+        return {"name": self.display_name, "badge": "local", "tag": "10 languages", "env_vars": []}
 
     def list_models(self):
-        return [{"id": MODEL_ID, "display": "TinyASR (English, Ukrainian, Russian)"}]
+        return [{"id": MODEL_ID, "display": "TinyASR (10 languages)"}]
 
     def transcribe(self, file_path, *, model=None, language=None, **extra):
         def result(text="", error=None):
@@ -50,28 +64,30 @@ class TinyASRProvider(TranscriptionProvider):
                 reply["error"] = error
             return reply
 
-        if model and model != MODEL_ID:
+        if model and model not in {MODEL_ID, "en-ru-uk"}:
             return result(error=f"TinyASR supports model {MODEL_ID} in this release.")
-        lang = (language or "auto").lower().replace("_", "-").split("-", 1)[0]
-        if lang not in {"auto", "en", "uk", "ru"}:
-            return result(error="TinyASR supports language en, uk, ru, or auto.")
+        lang = language_code(language)
+        if lang not in LANGUAGE_CHOICES:
+            return result(error=f"TinyASR supports auto or one of these languages: {LANGUAGE_CODES}.")
 
         try:
             path = Path(file_path).resolve()
             if refusal := self.services.policy.check_read(path):
                 return result(error=refusal)
             if not self.is_available():
-                return result(error="TinyASR needs FFmpeg and setup. See `hermes tinyasr setup --help`.")
+                return result(error=f"TinyASR needs FFmpeg and setup with engine {ENGINE_VERSION}. See `hermes tinyasr setup --help`.")
             data_dir = self.services.data_dir
             models = model_directory(data_dir)
             env = engine_env()
             env.update(
-                TINYASR_MODEL=str(models / "en-ru-uk.tzf"),
                 TINYASR_VAD=str(models / "silero_vad.onnx"),
                 TINYASR_LID=str(models / "tinylid.bin"),
             )
+            command = [str(engine_path(data_dir)), "--bounded-audio", "--input", str(path), "--output", "-", "--lang", lang]
+            for code, filename in LANGUAGE_PACKS.items():
+                command.extend(("--model-for", f"{code}={models / filename}"))
             run = subprocess.run(
-                [str(engine_path(data_dir)), "--bounded-audio", "--input", str(path), "--output", "-", "--lang", lang],
+                command,
                 env=env,
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
@@ -86,6 +102,8 @@ class TinyASRProvider(TranscriptionProvider):
         except (OSError, ValueError, RuntimeError):
             return result(error="Could not run TinyASR. Check the engine, audio file, and FFmpeg installation.")
 
+        if run.returncode == 3:
+            return result(error=f"TinyASR detected an unsupported language. Supported languages: {LANGUAGE_CODES}.")
         if run.returncode:
             return result(error="TinyASR could not transcribe this audio file. Run the bridge directly for diagnostics.")
         return result(run.stdout.strip())
@@ -99,7 +117,7 @@ plugin.speech(TinyASRProvider)
     description="Install the local TinyASR engine and download models for this profile.",
     arguments=(
         CliArgument("engine", help="Path to a trusted tinyasr-stt executable built for this host."),
-        CliArgument("--language", choices=("auto", "uk", "en", "ru"), help="Language for TinyASR (initial default: auto)."),
+        CliArgument("--language", choices=LANGUAGE_CHOICES, help="Language for TinyASR (initial default: auto)."),
         CliArgument("--activate", flag=True, help="Select TinyASR as this profile's speech-to-text provider."),
     ),
 )
@@ -123,17 +141,19 @@ def setup(ctx, args):
             check=False,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
-        if version.returncode or version.stdout.strip() != ENGINE_VERSION:
-            return CliResult(f"Expected the {ENGINE_VERSION} engine for this plugin release.", 1)
+        if version.returncode or version.stdout.strip() != f"tinyasr-stt {ENGINE_VERSION}":
+            return CliResult(f"Expected the tinyasr-stt {ENGINE_VERSION} engine for this plugin release.", 1)
         data_dir = ctx.services.data_dir
         download_models(model_directory(data_dir))
         install_engine(source, engine_path(data_dir))
 
         def set_language(config):
-            if args["language"] is None:
-                config.setdefault("language", "auto")
-            else:
+            if args["language"] is not None:
                 config["language"] = args["language"]
+            elif language_code(config.get("language")) not in LANGUAGE_PACKS:
+                config["language"] = "auto"
+            if config.get("model") == "en-ru-uk":
+                config["model"] = MODEL_ID
 
         ctx.services.backends.update_config(
             TinyASRProvider.name, set_language, family="transcription", select=args["activate"],
