@@ -6,9 +6,11 @@ TinyASR runs speech-to-text locally on the Hermes Agent host. This release suppo
 
 Requires Hermes Agent **1.1.2 or newer** and **FFmpeg** on the host running Hermes. For a remote gateway, run setup on the gateway host with the intended Hermes profile.
 
-1. Run `hermes plugins install yarik1390/tinyasr-hermes-stt/plugin --enable` to install directly from GitHub. Once the Marketplace entry is approved, you can also install **TinyASR (local)** from the catalog. For local development, copy the contents of `plugin/` into `$HERMES_HOME/plugins/tinyasr-stt/` and run `hermes plugins enable tinyasr-stt`.
+1. Run `hermes plugins install yarik1390/tinyasr-hermes-stt/plugin --enable` to install directly from GitHub. For local development, copy the contents of `plugin/` into `$HERMES_HOME/plugins/tinyasr-stt/` and run `hermes plugins enable tinyasr-stt`.
 2. Download the matching `tinyasr-stt` executable from [GitHub Releases](https://github.com/yarik1390/tinyasr-hermes-stt/releases). Version 0.1.0 provides Linux x64/ARM64 and Windows x64 builds. On Linux, make the downloaded file executable with `chmod +x`. On macOS, build the executable from the tagged source using the instructions below.
 3. Run `hermes tinyasr setup /path/to/tinyasr-stt --activate`. You can omit `--activate` and choose **TinyASR (local)** later in Voice settings or `hermes tools`.
+
+The Hermes Marketplace submission is tracked upstream. [Hermes PR #179704](https://github.com/NousResearch/hermes-agent/pull/179704)
 
 Setup downloads about 38 MiB of model files, verifies their SHA-256 checksums, and copies the executable to the active profile's plugin data directory. Each release executable is built by the repository's public workflow. You can verify provenance with `gh attestation verify <downloaded-executable> --repo yarik1390/tinyasr-hermes-stt`.
 
@@ -124,12 +126,3 @@ python scripts/wer_calc.py bench_tinyasr.json bench_whisper.json audio/ru/ru_dev
 ## License
 
 The bridge and plugin are GPL-3.0-or-later. The pinned TinyASR library and models are Apache-2.0. Silero VAD is MIT. See the [TinyASR licensing and attribution notes](https://github.com/dkaraush/tinyasr/tree/c2e03f26442ab2e4b9e14c3919a85eede2f86d84#license).
-
-## Marketplace submission
-
-Publish the plugin in a public GitHub repository and tag `v0.1.0` to build the release engines. Fill in the repository, maintainer and 40-character commit pin in `catalog/tinyasr-stt.yaml.in`. Submit it as `plugin-catalog/tinyasr-stt.yaml` in `NousResearch/hermes-agent`. The Marketplace listing is generated from that entry after a maintainer merges it. [Hermes catalog guide](https://github.com/NousResearch/hermes-agent/blob/main/apps/docs/content/en/developer-guide/plugins/catalog-submission.md)
-
-```sh
-hermes plugins manifest plugin --check
-hermes plugins validate plugin --require-sdk --install-deps
-```
