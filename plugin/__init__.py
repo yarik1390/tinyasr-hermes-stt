@@ -30,7 +30,12 @@ def engine_env():
 
 
 def language_code(language):
-    return (language or "auto").lower().replace("_", "-").split("-", 1)[0]
+    normalized = (language or "auto").lower().replace("_", "-")
+    base, _, suffix = normalized.partition("-")
+    if base in {"zh", "cmn"}:
+        variant = suffix.split("-", 1)[0]
+        return "zh-Hant" if variant in {"hant", "tw", "hk", "mo"} else "zh-Hans"
+    return base
 
 
 class TinyASRProvider(TranscriptionProvider):
@@ -52,10 +57,10 @@ class TinyASRProvider(TranscriptionProvider):
             return False
 
     def get_setup_schema(self):
-        return {"name": self.display_name, "badge": "local", "tag": "10 languages", "env_vars": []}
+        return {"name": self.display_name, "badge": "local", "tag": "11 languages", "env_vars": []}
 
     def list_models(self):
-        return [{"id": MODEL_ID, "display": "TinyASR (10 languages)"}]
+        return [{"id": MODEL_ID, "display": "TinyASR (11 languages)"}]
 
     def transcribe(self, file_path, *, model=None, language=None, **extra):
         def result(text="", error=None):
@@ -117,11 +122,14 @@ plugin.speech(TinyASRProvider)
     description="Install the local TinyASR engine and download models for this profile.",
     arguments=(
         CliArgument("engine", help="Path to a trusted tinyasr-stt executable built for this host."),
-        CliArgument("--language", choices=LANGUAGE_CHOICES, help="Language for TinyASR (initial default: auto)."),
+        CliArgument("--language", help=f"Language for TinyASR: auto (default), {LANGUAGE_CODES}."),
         CliArgument("--activate", flag=True, help="Select TinyASR as this profile's speech-to-text provider."),
     ),
 )
 def setup(ctx, args):
+    lang = language_code(args["language"])
+    if lang not in LANGUAGE_CHOICES:
+        return CliResult(f"TinyASR supports auto or one of these languages: {LANGUAGE_CODES}.", 1)
     if not shutil.which("ffmpeg"):
         return CliResult("Install FFmpeg and make it available on this host's PATH before setup.", 1)
     try:
@@ -149,7 +157,7 @@ def setup(ctx, args):
 
         def set_language(config):
             if args["language"] is not None:
-                config["language"] = args["language"]
+                config["language"] = lang
             elif language_code(config.get("language")) not in LANGUAGE_PACKS:
                 config["language"] = "auto"
             if config.get("model") == "en-ru-uk":

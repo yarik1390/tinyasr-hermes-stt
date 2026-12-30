@@ -1,6 +1,6 @@
 # tinyasr-hermes-stt
 
-TinyASR runs speech-to-text locally on the Hermes Agent host, including for Telegram Ogg/Opus voice notes. It supports Ukrainian, English, Polish, Czech, Slovak, French, German, Spanish, Italian, and Portuguese.
+TinyASR runs speech-to-text locally on the Hermes Agent host, including for Telegram Ogg/Opus voice notes. It supports Ukrainian, English, Polish, Czech, Slovak, French, German, Spanish, Italian, Portuguese, and Mandarin Chinese.
 
 ## Install in Hermes Agent
 
@@ -12,9 +12,11 @@ Requires Hermes Agent **1.1.2 or newer** and **FFmpeg** on the host running Herm
 
 The Hermes Marketplace submission is tracked upstream. [Hermes PR #179704](https://github.com/NousResearch/hermes-agent/pull/179704)
 
-Setup downloads about 129 MiB of model files, verifies their SHA-256 checksums, and copies the executable to the active profile's plugin data directory. It reuses model files already downloaded for v0.1.0. After updating from v0.1.0, run setup with the v0.2.0 executable. Each release executable is built by the repository's public workflow. You can verify provenance with `gh attestation verify <downloaded-executable> --repo yarik1390/tinyasr-hermes-stt`.
+Setup downloads about 165 MiB of model files on a fresh install, verifies their SHA-256 checksums, and copies the executable to the active profile's plugin data directory. Run setup with the v0.3.0 executable when upgrading. An existing v0.2.0 installation reuses its model files and downloads about 36 MiB for Mandarin. Each release executable is built by the repository's public workflow. You can verify provenance with `gh attestation verify <downloaded-executable> --repo yarik1390/tinyasr-hermes-stt`.
 
 TinyASR defaults to automatic language detection and chooses one language per file. If TinyLID identifies a file as an unsupported language, the engine rejects it. For short Ukrainian messages, pass `--language uk` during setup. You can also change the setting in your profile later.
+
+When TinyLID detects Mandarin, the transcript uses Simplified Chinese. Use `--language zh-Hans` to select Simplified Chinese explicitly or `--language zh-Hant` for Traditional Chinese. Both scripts use the same model file.
 
 ```yaml
 stt:

@@ -80,7 +80,8 @@ fn main() {
                     eprintln!("--model-for expects CODE=PATH");
                     std::process::exit(2);
                 };
-                model_paths.insert(code.to_lowercase(), path.to_owned());
+                let code = code.to_lowercase();
+                model_paths.insert(model_language(&code).to_owned(), path.to_owned());
             }
             "--bounded-audio" => bounded_audio = true,
             other => {
@@ -114,6 +115,14 @@ fn reject_russian(lang: &str) {
 fn unsupported_language(lang: &str) -> ! {
     eprintln!("unsupported language: {lang}");
     std::process::exit(3);
+}
+
+fn model_language(lang: &str) -> &str {
+    // TinyLID identifies spoken Mandarin as zh, without deciding its output script.
+    match lang {
+        "zh" | "cmn" => "zh-hans",
+        _ => lang,
+    }
 }
 
 fn transcribe(
@@ -150,17 +159,18 @@ fn transcribe(
         eprintln!("lang: {lang} (explicit)");
         lang.to_owned()
     };
-    reject_russian(&use_lang);
+    let use_lang = model_language(&use_lang);
+    reject_russian(use_lang);
 
     let model = if model_paths.is_empty() {
         env_path("TINYASR_MODEL").unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(2) })
     } else {
-        model_paths.get(&use_lang).unwrap_or_else(|| unsupported_language(&use_lang)).clone()
+        model_paths.get(use_lang).unwrap_or_else(|| unsupported_language(use_lang)).clone()
     };
     let mut m = tinyasr::Models::load_file(&model, &vad).expect("load tinyasr models");
     m.set_threads(std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).min(8));
-    let Some(model_lang) = m.langs().into_iter().find(|code| code.eq_ignore_ascii_case(&use_lang)) else {
-        unsupported_language(&use_lang);
+    let Some(model_lang) = m.langs().into_iter().find(|code| code.eq_ignore_ascii_case(use_lang)) else {
+        unsupported_language(use_lang);
     };
 
     let t = std::time::Instant::now();
