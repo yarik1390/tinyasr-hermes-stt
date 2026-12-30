@@ -25,17 +25,15 @@ The provider transcribes completed recordings up to ten minutes. It runs the sup
 
 ## Standalone bridge
 
-TelegramMessenger/TinyASR как STT-провайдер для Hermes Agent: один бинарник-мост, автоматическое определение языка, любой аудиоформат через ffmpeg.
+The `tinyasr-stt` executable also works as a command-based speech-to-text provider for Hermes Agent. It takes any audio file FFmpeg can decode, including Telegram Ogg/Opus voice notes, and writes the transcript to a text file. You can set the language explicitly or let TinyASR detect it.
 
-## Что это
+### About TinyASR
 
-[tinyasr](https://github.com/dkaraush/tinyasr): распознавание речи от Telegram: Rust-библиотека и INT4-модели по 30-38 МиБ на языковой пакет, 75 языков. Пакет `en-ru-uk` весит 31.9 МиБ и покрывает русский, английский и украинский. Определение языка делает tinylid, отдельная моделька на 4 МиБ, слышит 78 языков и выбирает из списка языков пакета.
+TinyASR combines a Rust library with INT4 speech recognition models covering 75 languages. Each language pack is about 30–38 MiB. The 31.9 MiB `en-ru-uk` pack covers English, Russian, and Ukrainian. The separate 4 MiB TinyLID model recognizes 78 languages and selects one of the languages available in the active pack. [TinyASR](https://github.com/dkaraush/tinyasr)
 
-Мост `tinyasr-stt` это обёртка под командный STT-провайдер Hermes Agent: на вход любой аудиофайл, который читает ffmpeg (голосовые Telegram приходят в opus/ogg), на выходе текстовый файл с расшифровкой. Язык задаётся флагом или определяется автоматически.
+### Build from source
 
-## Сборка
-
-Нужны актуальный стабильный Rust, Python 3, Git и ffmpeg в PATH.
+You need a current stable Rust toolchain, Python 3, Git, and FFmpeg on your PATH.
 
 ```bash
 git clone https://github.com/yarik1390/tinyasr-hermes-stt.git
@@ -44,11 +42,11 @@ python scripts/fetch_engine_source.py
 cargo build --release --locked
 ```
 
-Скрипт загружает исходный код библиотеки из закреплённого коммита [dkaraush/tinyasr](https://github.com/dkaraush/tinyasr). Для воспроизводимой настройки плагина используйте её команду `tinyasr setup`.
+The fetch script downloads the TinyASR library from a pinned upstream commit. Use `hermes tinyasr setup` for reproducible plugin setup. [Upstream source](https://github.com/dkaraush/tinyasr)
 
-## Модели
+### Model files
 
-Скачайте и распакуйте три файла из [TelegramMessenger/TinyASR](https://huggingface.co/TelegramMessenger/TinyASR):
+Download and decompress the following three files. [TelegramMessenger/TinyASR models](https://huggingface.co/TelegramMessenger/TinyASR)
 
 ```bash
 mkdir models && cd models
@@ -58,9 +56,9 @@ curl -L -o tinylid.bin.gz   https://huggingface.co/TelegramMessenger/TinyASR/res
 gunzip -k *.gz
 ```
 
-Библиотека читает только распакованные файлы: `.tzf`, `.onnx`, `.bin`.
+The library reads the decompressed `.tzf`, `.onnx`, and `.bin` files.
 
-## Проверка
+### Test a voice note
 
 ```bash
 export TINYASR_MODEL=models/en-ru-uk.tzf
@@ -69,11 +67,11 @@ export TINYASR_LID=models/tinylid.bin
 ./target/release/tinyasr-stt --input voice_note.ogg --output - --lang auto
 ```
 
-`--lang auto` прогоняет tinylid и печатает выбранный язык с уверенностью в stderr. Можно задать язык явно: `--lang ru`.
+`--lang auto` runs TinyLID and prints the detected language and confidence to standard error. Use `--lang ru` to select Russian explicitly.
 
-## Подключение как command-провайдера к Hermes Agent
+### Configure the command provider in Hermes Agent
 
-В `~/.hermes/config.yaml`:
+Add this configuration to `~/.hermes/config.yaml`.
 
 ```yaml
 stt:
@@ -81,49 +79,49 @@ stt:
   providers:
     tinyasr:
       type: command
-      command: /полный/путь/tinyasr-stt --input {input_path} --output {output_path} --lang auto
+      command: /absolute/path/to/tinyasr-stt --input {input_path} --output {output_path} --lang auto
       timeout: 60
 ```
 
-Плейсхолдеры `{input_path}` и `{output_path}` Hermes подставляет сам и кавычует под shell. Переменные окружения для моста задаются в `~/.hermes/.env`:
+Hermes substitutes and shell-quotes the `{input_path}` and `{output_path}` placeholders. Set the bridge's environment variables in `~/.hermes/.env`.
 
 ```
-TINYASR_MODEL=/путь/к/en-ru-uk.tzf
-TINYASR_VAD=/путь/к/silero_vad.onnx
-TINYASR_LID=/путь/к/tinylid.bin
+TINYASR_MODEL=/path/to/en-ru-uk.tzf
+TINYASR_VAD=/path/to/silero_vad.onnx
+TINYASR_LID=/path/to/tinylid.bin
 ```
 
-(Командный провайдер передаёт окружение процесса Hermes; если ваш запуск не читает `.env` в переменные, допишите экспорт в скрипт-обёртку.)
+The command provider inherits the Hermes process environment. If your launcher leaves `.env` variables unset, export them in a wrapper script.
 
-Windows-путь в команде: `C:/путь/tinyasr-stt.exe --input {input_path} ...` (косые слеши, cmd.exe это переваривает).
+On Windows, `cmd.exe` accepts forward slashes in executable paths such as `C:/path/to/tinyasr-stt.exe`.
 
-## Замер: tinyasr против Whisper base
+## Benchmark against Whisper base
 
-10 записей из FLEURS dev (6 русских, 4 английских, 186 слов), эталоны из `dev.tsv`. Одна машина, Ryzen 5 8400F, CPU 8 потоков, whisper через faster-whisper 1.2.1 (int8, beam 5, vad_filter).
+The benchmark used 10 recordings from the FLEURS development split, with six Russian and four English clips totaling 186 words. Reference transcripts came from `dev.tsv`. Both models ran on a Ryzen 5 8400F with eight CPU threads. Whisper ran through faster-whisper 1.2.1 with int8 quantization, a beam size of 5, and VAD filtering.
 
 | | tinyasr (en-ru-uk, INT4) | faster-whisper base (int8) |
 |---|---|---|
-| WER по 10 файлам | 17.7% | 24.7% |
-| WER на 6 русских файлах | 14.0% | 29.0% |
-| RTF (файловый режим) | 0.005-0.008 | 0.04-0.12 |
-| Размер моделей на диске | 32 МиБ | 142 МиБ |
+| WER across all 10 files | 17.7% | 24.7% |
+| WER across six Russian files | 14.0% | 29.0% |
+| Real-time factor for file transcription | 0.005–0.008 | 0.04–0.12 |
+| Model size on disk | 32 MiB | 142 MiB |
 
-Слабое место tinyasr это имена и редкие слова: «Аристарх» превращается в «Ристарх», «Оцелоты» в «Ацеллоты». Whisper выигрывает на части английских файлов.
+TinyASR sometimes misrecognized names and uncommon words. It transcribed “Aristarkh” as “Ristarkh” and “Otseloty” as “Atselloty.” Whisper performed better on some English clips.
 
-Как повторить:
+### Reproduce the benchmark
 
 ```bash
-python scripts/fetch_fleurs_head.py ru_ru audio/ru 8   # первые 8 МиБ тарбола, 6-8 записей
+python scripts/fetch_fleurs_head.py ru_ru audio/ru 8   # First 8 MiB of the archive, about 6–8 clips
 python scripts/fetch_fleurs_head.py en_us audio/en 6
-# конвертация в raw f32: ffmpeg -i file.wav -f f32le -ar 16000 -ac 1 out.f32
+# Convert to raw f32 with ffmpeg -i file.wav -f f32le -ar 16000 -ac 1 out.f32
 cargo build --release
-# прогон bench по файлам (см. usage в src/bin/bench.rs), сохранить HYP-строки в bench_tinyasr.json
-pip install faster-whisper  # для бейзлайна
+# Run bench as described in src/bin/bench.rs and save HYP lines to bench_tinyasr.json.
+pip install faster-whisper  # For the baseline
 python scripts/bench_whisper.py base audio_dir bench_whisper.json
 python scripts/wer_calc.py bench_tinyasr.json bench_whisper.json audio/ru/ru_dev.tsv audio/en/en_dev.tsv audio/uk/uk_dev.tsv
 ```
 
-## Лицензия
+## License
 
 The bridge and plugin are GPL-3.0-or-later. The pinned TinyASR library and models are Apache-2.0. Silero VAD is MIT. See the [TinyASR licensing and attribution notes](https://github.com/dkaraush/tinyasr/tree/c2e03f26442ab2e4b9e14c3919a85eede2f86d84#license).
 
