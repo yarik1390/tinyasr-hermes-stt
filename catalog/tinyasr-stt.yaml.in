@@ -20,6 +20,7 @@ description: >-
 known_issues:
   - Requires FFmpeg and one explicit setup with the release executable per profile.
   - File transcription only, with a ten-minute limit per input.
+  - Version 0.1.0 has prebuilt engines for Linux x64/ARM64 and Windows x64. macOS users build the engine from source.
 capabilities:
   provides_tools: []
   provides_hooks: []

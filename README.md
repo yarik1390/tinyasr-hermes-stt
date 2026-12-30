@@ -7,7 +7,7 @@ TinyASR runs speech-to-text locally on the Hermes Agent host. This release suppo
 Requires Hermes Agent **1.1.2 or newer** and **FFmpeg** on the host running Hermes. For a remote gateway, run setup on the gateway host with the intended Hermes profile.
 
 1. Run `hermes plugins install yarik1390/tinyasr-hermes-stt/plugin --enable` to install directly from GitHub. Once the Marketplace entry is approved, you can also install **TinyASR (local)** from the catalog. For local development, copy the contents of `plugin/` into `$HERMES_HOME/plugins/tinyasr-stt/` and run `hermes plugins enable tinyasr-stt`.
-2. Download the matching `tinyasr-stt` executable from [GitHub Releases](https://github.com/yarik1390/tinyasr-hermes-stt/releases). Choose Linux x64/ARM64, macOS Apple Silicon/Intel, or Windows x64. On Linux and macOS, make the downloaded file executable with `chmod +x`.
+2. Download the matching `tinyasr-stt` executable from [GitHub Releases](https://github.com/yarik1390/tinyasr-hermes-stt/releases). Version 0.1.0 provides Linux x64/ARM64 and Windows x64 builds. On Linux, make the downloaded file executable with `chmod +x`. On macOS, build the executable from the tagged source using the instructions below.
 3. Run `hermes tinyasr setup /path/to/tinyasr-stt --activate`. You can omit `--activate` and choose **TinyASR (local)** later in Voice settings or `hermes tools`.
 
 Setup downloads about 38 MiB of model files, verifies their SHA-256 checksums, and copies the executable to the active profile's plugin data directory. Each release executable is built by the repository's public workflow. You can verify provenance with `gh attestation verify <downloaded-executable> --repo yarik1390/tinyasr-hermes-stt`.
